@@ -782,9 +782,244 @@ for (User u : users) u.getExpenses().size();       // +N queries (one per user)
 Levels, weakest to strongest: `READ_UNCOMMITTED`, `READ_COMMITTED`, `REPEATABLE_READ`, `SERIALIZABLE`. Higher = safer but slower. PostgreSQL's default is `READ_COMMITTED`. Spring's `DEFAULT` uses the database's default.
 
 ---
-
-# 8. Rapid-fire sheet (night before the interview)
-
+# 8. HTTP, REST and status codes [ADDED, NOT YET TESTED]
+ 
+## 8.1 HTTP in 60 seconds
+ 
+**30-second answer:** HTTP is the language a client (browser, React app, Postman) and a server use to talk. The client sends a **request** (method + URL + headers + optional body). The server sends back a **response** (status code + headers + optional body). HTTP is **stateless**: every request is independent, and the server doesn't remember the previous one. That is why we need cookies or tokens (JWT) to stay "logged in".
+ 
+**Analogy:** A restaurant order slip. **Method** = what you want to do (order, change, cancel). **URL** = which dish/table. **Headers** = side notes ("no onions", "I'm a member"). **Body** = the actual details. The **status code** is the waiter's reply: "done", "we don't have that", "kitchen is on fire".
+ 
+```
+REQUEST
+POST /expenses HTTP/1.1
+Host: api.example.com
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOi...
+ 
+{ "title": "Rent", "amount": 12000 }
+ 
+RESPONSE
+HTTP/1.1 201 Created
+Content-Type: application/json
+Location: /expenses/42
+ 
+{ "id": 42, "title": "Rent", "amount": 12000 }
+```
+ 
+## 8.2 HTTP methods
+ 
+**30-second answer:** GET reads, POST creates, PUT replaces the whole resource, PATCH changes part of it, DELETE removes it. The key interview words are **safe** and **idempotent**.
+ 
+- **Safe** = does not change anything on the server (only reads).
+- **Idempotent** = doing it 1 time or 10 times leaves the server in the **same state**.
+ 
+**Analogy:** Idempotent = the lift's "up" button. Pressing it five times is the same as pressing it once. Non-idempotent = "add to cart". Pressing it twice puts two items in the cart.
+ 
+| Method | Purpose | Has body? | Safe | Idempotent | Typical success code |
+|---|---|---|---|---|---|
+| **GET** | Read a resource | No | Yes | Yes | 200 |
+| **POST** | Create a resource / trigger an action | Yes | No | **No** | 201 (created), 200 |
+| **PUT** | **Replace** the whole resource | Yes | No | Yes | 200, 204 |
+| **PATCH** | **Partially** update | Yes | No | Not guaranteed | 200, 204 |
+| **DELETE** | Remove | Usually no | No | Yes | 204 (or 200) |
+| HEAD | Like GET but headers only | No | Yes | Yes | 200 |
+| OPTIONS | "What can I do here?" (browsers use it for CORS pre-flight) | No | Yes | Yes | 200, 204 |
+ 
+**PUT vs PATCH vs POST (very common question)**
+- **POST** `/expenses`: create a new expense. Send it twice and you get **two** expenses.
+- **PUT** `/expenses/42`: send the **full** expense; the old one is replaced. Send it ten times and the result is the same.
+- **PATCH** `/expenses/42` with `{ "amount": 15000 }`: change only the amount.
+ 
+**Why idempotency matters:** if a request times out, the client can safely **retry** idempotent calls (GET, PUT, DELETE). Retrying a POST could create duplicates (for example, charging twice). Payment APIs solve this with an **idempotency key**.
+ 
+**Traps**
+- **GET must never change data.** Browsers, crawlers and prefetchers call GET freely.
+- DELETE is idempotent even though the **second** call may return 404. The *server state* is the same (the item is gone).
+- Don't put sensitive data (passwords, tokens) in the URL. URLs get logged. Use the body or headers.
+ 
+## 8.3 Status codes
+ 
+**30-second answer:** The first digit tells the story: **1xx** info, **2xx** success, **3xx** redirect, **4xx** *client* made a mistake, **5xx** *server* made a mistake.
+ 
+| Range | Meaning |
+|---|---|
+| 1xx | Informational (rarely seen) |
+| 2xx | Success |
+| 3xx | Redirection |
+| 4xx | Client error: fix your request |
+| 5xx | Server error: not your fault, the server failed |
+ 
+**Must-know codes**
+ 
+| Code | Name | When to use it |
+|---|---|---|
+| **200** | OK | Request worked and there's a response body |
+| **201** | Created | A new resource was created (POST). Also send a `Location` header with its URL |
+| **202** | Accepted | Received, will be processed later (async jobs) |
+| **204** | No Content | Worked, nothing to send back (common for DELETE and some PUTs) |
+| **301** | Moved Permanently | URL changed forever (browser/search engines remember) |
+| **302** | Found | Temporary redirect |
+| **304** | Not Modified | Cached copy is still valid (saves bandwidth) |
+| **400** | Bad Request | Invalid input: malformed JSON, failed validation, missing field |
+| **401** | Unauthorized | Not authenticated: no/invalid/expired token |
+| **403** | Forbidden | Authenticated, but not allowed |
+| **404** | Not Found | Resource doesn't exist (or the URL is wrong) |
+| **405** | Method Not Allowed | URL exists but not for this method (POST to a GET-only URL) |
+| **409** | Conflict | Clashes with current state: duplicate email, version conflict |
+| **415** | Unsupported Media Type | Wrong `Content-Type` (sent XML, server wants JSON) |
+| **422** | Unprocessable Entity | JSON is valid but the data breaks business rules (some teams use 400 for this) |
+| **429** | Too Many Requests | Rate limit hit |
+| **500** | Internal Server Error | Unhandled exception or bug in your code |
+| **502** | Bad Gateway | A gateway/proxy got a bad response from the server behind it |
+| **503** | Service Unavailable | Server down, overloaded or in maintenance |
+| **504** | Gateway Timeout | Gateway waited too long for the server behind it |
+ 
+**Distinctions interviewers love**
+- **401 vs 403:** 401 = "who are you?" (identity unknown). 403 = "I know you, you're not allowed". (See 6.1.)
+- **400 vs 404:** 400 = your *request* is bad. 404 = the *thing* you asked for isn't there.
+- **400 vs 409:** 400 = malformed or invalid. 409 = well-formed but conflicts with existing data (e.g., email already registered).
+- **200 vs 201 vs 204:** 200 = success with data. 201 = something was *created*. 204 = success, no body.
+- **500 vs 502/503/504:** 500 = your app threw an error. 502/503/504 = a problem *around* your app (gateway, overload, timeout).
+- **Never return 200 with an error message inside the body.** Use the correct status code. Clients and monitoring tools depend on it.
+ 
+## 8.4 Status codes in Spring Boot
+ 
+**What Spring returns by itself**
+| Situation | Default status |
+|---|---|
+| Normal return from controller | 200 |
+| `@Valid` fails | 400 |
+| Unknown URL | 404 |
+| Wrong HTTP method for URL | 405 |
+| Wrong `Content-Type` | 415 |
+| Unhandled exception | 500 |
+| Missing/invalid auth (Spring Security) | 401 / 403 |
+ 
+**Setting codes yourself**
+```java
+@PostMapping("/expenses")
+public ResponseEntity<ExpenseDto> create(@Valid @RequestBody ExpenseRequest req) {
+    ExpenseDto saved = service.create(req);
+    URI location = URI.create("/expenses/" + saved.id());
+    return ResponseEntity.created(location).body(saved);      // 201 + Location header
+}
+ 
+@DeleteMapping("/expenses/{id}")
+public ResponseEntity<Void> delete(@PathVariable Long id) {
+    service.delete(id);
+    return ResponseEntity.noContent().build();                // 204
+}
+```
+Other options: `ResponseEntity.ok(body)` (200), `ResponseEntity.status(HttpStatus.CONFLICT).body(...)` (409), or `@ResponseStatus(HttpStatus.CREATED)` on a method or exception class.
+ 
+**One place for all errors:** `@RestControllerAdvice`
+```java
+@RestControllerAdvice
+class GlobalExceptionHandler {
+ 
+    @ExceptionHandler(ResourceNotFoundException.class)
+    ResponseEntity<ApiError> notFound(ResourceNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                             .body(new ApiError("NOT_FOUND", ex.getMessage()));
+    }
+ 
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    ResponseEntity<ApiError> invalid(MethodArgumentNotValidException ex) {
+        return ResponseEntity.badRequest()
+                             .body(new ApiError("VALIDATION_FAILED", "Check the request fields"));
+    }
+}
+```
+**Why:** one clean JSON error format, correct status codes, and no stack traces leaked to the client.
+ 
+## 8.5 REST rules and URL design
+ 
+**30-second answer:** REST is a style for designing APIs around **resources** (things like expenses, users), identified by URLs, handled with standard HTTP methods, and **stateless**.
+ 
+**Rules**
+- **Nouns, not verbs, in URLs; plural.** The HTTP method is the verb.
+- **Stateless:** each request carries everything the server needs (e.g., the JWT). No server-side session.
+- Use **JSON**, correct **status codes**, and consistent error format.
+- Use **query parameters** for filter, sort and paginate.
+- **Version** the API: `/api/v1/...`.
+ 
+| Bad | Good |
+|---|---|
+| `POST /createExpense` | `POST /expenses` |
+| `GET /getAllExpenses` | `GET /expenses` |
+| `POST /deleteExpense/5` | `DELETE /expenses/5` |
+| `GET /expenses/5/update` | `PUT /expenses/5` or `PATCH /expenses/5` |
+ 
+**Example endpoints for an expense app**
+| Endpoint | Meaning |
+|---|---|
+| `GET /api/v1/expenses?month=3&category=food&page=0&size=10&sort=date,desc` | List with filters + pagination |
+| `GET /api/v1/expenses/42` | One expense |
+| `POST /api/v1/expenses` | Create |
+| `PUT /api/v1/expenses/42` | Replace |
+| `PATCH /api/v1/expenses/42` | Partial update |
+| `DELETE /api/v1/expenses/42` | Delete |
+| `GET /api/v1/users/7/expenses` | Expenses of user 7 (nested resource) |
+ 
+**Where does each piece of data go?**
+| Place | Use for | Spring annotation |
+|---|---|---|
+| Path | Which resource (`/expenses/42`) | `@PathVariable` |
+| Query string | Filter, sort, page (`?month=3`) | `@RequestParam` |
+| Body | The data to create/update (JSON) | `@RequestBody` |
+| Header | Metadata and auth (`Authorization`, `Content-Type`) | `@RequestHeader` |
+ 
+**Trap:** "REST is stateless" means **the server stores no client session between requests**. It does **not** mean the app has no database.
+ 
+## 8.6 Important headers
+ 
+| Header | Direction | Meaning |
+|---|---|---|
+| `Content-Type` | Request and response | Format of the **body I'm sending** (`application/json`) |
+| `Accept` | Request | Format I **want back** |
+| `Authorization` | Request | Credentials: `Bearer <jwt>` |
+| `Location` | Response | URL of the newly created resource (with 201) |
+| `Cache-Control`, `ETag` | Response | Caching rules and version tag (powers 304) |
+| `Set-Cookie` / `Cookie` | Response / Request | Server sets a cookie, browser sends it back automatically |
+| `Origin` | Request | Where the browser page came from (used by CORS) |
+| `Content-Length` | Both | Size of the body in bytes |
+ 
+**Trap:** `Content-Type` vs `Accept`: Content-Type is about what **you send**. Accept is about what you **want back**. Sending JSON without `Content-Type: application/json` is a common cause of **415**.
+ 
+## 8.7 HTTP vs HTTPS, and "what happens when I open a URL?"
+ 
+**HTTPS = HTTP over TLS.** It gives you three things:
+1. **Encryption**: nobody on the network can read the data.
+2. **Integrity**: data can't be changed in transit.
+3. **Server identity**: the certificate proves you're talking to the real server.
+ 
+JWTs, passwords and cookies must only travel over HTTPS. Otherwise anyone on the same Wi-Fi can read them.
+ 
+**What happens when you open `https://app.example.com/expenses`?**
+1. **DNS** turns the name into an IP address.
+2. **TCP connection** to that IP (port 443 for HTTPS).
+3. **TLS handshake**: certificate check, agree on encryption keys.
+4. Browser sends the **HTTP request**.
+5. The request reaches a load balancer / reverse proxy (e.g., Nginx), then your Spring Boot app.
+6. Spring: security filters, then DispatcherServlet, controller, service, repository, DB.
+7. **Response** travels back, and the browser renders or the JS app uses it.
+ 
+## 8.8 Quick answers for typical questions
+ 
+- **What does "stateless" mean in HTTP?** The server doesn't remember earlier requests. Each request carries what's needed (token, cookie).
+- **PUT vs PATCH?** PUT replaces the whole resource and is idempotent. PATCH changes only some fields.
+- **Is POST idempotent?** No. Repeating it can create duplicates.
+- **Which code for a successful create? For delete?** 201 with a `Location` header. 204 (or 200).
+- **How do you handle errors in your project?** One `@RestControllerAdvice` that maps exceptions to the right status code and a consistent JSON error body.
+- **Difference between 401 and 403?** See 6.1.
+- **GET vs POST?** GET reads, is cacheable and safe, and has params in the URL. POST sends data in the body and is used to create or trigger actions.
+- **What is CORS?** A browser rule that blocks a page from one origin calling an API on another unless the server allows it. See 6.9.
+ 
+---
+ 
+# 9. Rapid-fire sheet (night before the interview)
+ 
 | Question | One-line answer |
 |---|---|
 | HashMap internals | Array of buckets; `hash & (n-1)` picks the bucket; collisions = list, tree at 8+ (table at least 64); resize at 0.75 |
@@ -810,13 +1045,19 @@ Levels, weakest to strongest: `READ_UNCOMMITTED`, `READ_COMMITTED`, `REPEATABLE_
 | N+1 | 1 parent query + N lazy child queries; fix with `JOIN FETCH` / `@EntityGraph` |
 | @Transactional | Proxy-based; rolls back on unchecked exceptions; self-calls bypass it |
 | Isolation problems | Dirty read, non-repeatable read, phantom read |
-
+| POST vs PUT vs PATCH | POST creates (not idempotent); PUT replaces the whole resource (idempotent); PATCH changes part of it |
+| Safe vs idempotent | Safe = doesn't change data (GET). Idempotent = repeating gives the same server state (GET, PUT, DELETE) |
+| 200 / 201 / 204 | OK with body / Created (+ `Location` header) / Success, no body |
+| 400 / 404 / 409 / 422 | Bad input / not found / conflict with existing data / valid format but breaks rules |
+| 500 vs 502/503/504 | My app threw an error vs gateway got a bad reply / service unavailable / gateway timeout |
+| REST in one line | Resources as plural nouns, HTTP method is the verb, stateless, JSON, correct status codes |
+ 
 ---
-
-# 9. Weak-spot tracker
-
+ 
+# 10. Weak-spot tracker
+ 
 Re-answer these **out loud, from memory**, then tick them off. Reading again is not the same as recalling.
-
+ 
 | Topic | Status | Note |
 |---|---|---|
 | 2.1 HashMap internals | [ ] | Round 1 answer was too short. Say all 6 steps |
@@ -828,5 +1069,7 @@ Re-answer these **out loud, from memory**, then tick them off. Reading again is 
 | 6.8 Access vs refresh token | [ ] | Was blank: explain with the hotel analogy |
 | 6.9 SecurityFilterChain + CSRF | [ ] | Was blank: open your own `SecurityConfig` and find each line |
 | 7.x JPA + transactions | [ ] | Not yet tested: answer N+1 and `@Transactional` rules aloud |
-
+| 8.2 / 8.3 HTTP methods + status codes | [ ] | Not yet tested: say all methods with safe/idempotent, plus 10 status codes and the 401/403, 400/409 differences |
+ 
 **Daily habit:** after every mock or real interview, add the questions you fumbled to this file (new "Q:" entries), and revise one section per day.
+ 
